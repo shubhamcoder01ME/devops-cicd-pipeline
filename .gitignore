@@ -1,0 +1,18 @@
+
+# Maven build output
+target/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.ppk
+.aws/
+
+# Logs
+*.log
