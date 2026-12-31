@@ -103,7 +103,7 @@
 <body>
 
 <header>
-    <h1>Fit<span>Zone</span></h1>
+    <h1>SKS-Fit<span>Zone</span></h1>
     <p>Gym Management System</p>
 </header>
 
