@@ -18,6 +18,7 @@ pipeline {
 
         stage('Checkout') {
             steps {
+                echo 'Checking out source code from GitHub...'
                 git branch: 'main',
                     url: 'https://github.com/shubhamcoder01ME/devops-cicd-pipeline.git'
             }
@@ -25,29 +26,51 @@ pipeline {
 
         stage('Build and Test') {
             steps {
+                echo 'Building application and running tests...'
                 sh 'mvn clean test package'
             }
         }
 
-        stage('SonarQube Analysis') {
+        stage('SonarQube Cloud Analysis') {
             steps {
-                withSonarQubeEnv('SonarQube-Cloud') {
-                    sh '''
-                        sonar-scanner \
-                        -Dsonar.projectKey=$SONAR_PROJECT_KEY \
-                        -Dsonar.organization=$SONAR_ORGANIZATION \
-                        -Dsonar.host.url=https://sonarcloud.io \
-                        -Dsonar.sources=src \
-                        -Dsonar.java.binaries=target/classes \
-                        -Dsonar.sourceEncoding=UTF-8
-                    '''
+                script {
+                    def scannerHome = tool 'SonarScanner'
+
+                    withCredentials([
+                        string(
+                            credentialsId: 'sonarcloud-token',
+                            variable: 'SONAR_TOKEN'
+                        )
+                    ]) {
+                        withSonarQubeEnv('SonarQube-Cloud') {
+                            withEnv([
+                                "SONAR_SCANNER=${scannerHome}/bin/sonar-scanner"
+                            ]) {
+                                sh '''
+                                    set +x
+
+                                    "$SONAR_SCANNER" \
+                                    -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
+                                    -Dsonar.organization="$SONAR_ORGANIZATION" \
+                                    -Dsonar.host.url=https://sonarcloud.io \
+                                    -Dsonar.sources=src \
+                                    -Dsonar.java.binaries=target/classes \
+                                    -Dsonar.sourceEncoding=UTF-8 \
+                                    -Dsonar.token="$SONAR_TOKEN"
+                                '''
+                            }
+                        }
+                    }
                 }
             }
         }
 
         stage('Upload WAR to S3') {
             steps {
+                echo 'Uploading WAR artifact to S3...'
                 sh '''
+                    set -e
+
                     aws s3 cp target/devops-app.war \
                     s3://$S3_BUCKET/Gym-Management/devops-app.war
                 '''
@@ -56,7 +79,11 @@ pipeline {
 
         stage('Deploy to Tomcat') {
             steps {
+                echo 'Deploying application to Tomcat...'
+
                 sh '''
+                    set -e
+
                     scp -i /var/lib/jenkins/.ssh/tomcat_deploy \
                     -o StrictHostKeyChecking=accept-new \
                     target/devops-app.war \
@@ -72,9 +99,14 @@ pipeline {
 
         stage('Verify Deployment') {
             steps {
+                echo 'Checking deployed application...'
+
                 sh '''
-                    sleep 15
-                    curl -f http://$TOMCAT_HOST:8080/gym/
+                    curl -f \
+                    --retry 12 \
+                    --retry-delay 5 \
+                    --retry-connrefused \
+                    http://$TOMCAT_HOST:8080/gym/
                 '''
             }
         }
@@ -82,13 +114,19 @@ pipeline {
 
     post {
         success {
-            archiveArtifacts artifacts: 'target/*.war',
-                             fingerprint: true
-            echo 'CI/CD Pipeline completed successfully!'
+            archiveArtifacts(
+                artifacts: 'target/*.war',
+                fingerprint: true
+            )
+            echo 'SUCCESS: CI/CD pipeline completed!'
         }
 
         failure {
-            echo 'CI/CD Pipeline failed. Check the stage logs.'
+            echo 'FAILURE: Check the failed stage in Jenkins Console Output.'
+        }
+
+        always {
+            echo 'Pipeline execution finished.'
         }
     }
 }
