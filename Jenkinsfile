@@ -19,6 +19,7 @@ pipeline {
         stage('Checkout') {
             steps {
                 echo 'Checking out source code from GitHub...'
+
                 git branch: 'main',
                     url: 'https://github.com/shubhamcoder01ME/devops-cicd-pipeline.git'
             }
@@ -27,6 +28,7 @@ pipeline {
         stage('Build and Test') {
             steps {
                 echo 'Building application and running tests...'
+
                 sh 'mvn clean test package'
             }
         }
@@ -53,9 +55,10 @@ pipeline {
                                     -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
                                     -Dsonar.organization="$SONAR_ORGANIZATION" \
                                     -Dsonar.host.url=https://sonarcloud.io \
-                                    -Dsonar.sources=src \
+                                    -Dsonar.sources=src/main/java \
                                     -Dsonar.java.binaries=target/classes \
                                     -Dsonar.sourceEncoding=UTF-8 \
+                                    -Dsonar.exclusions=**/*.js,**/*.css,**/*.html,**/*.jsp \
                                     -Dsonar.token="$SONAR_TOKEN"
                                 '''
                             }
@@ -67,7 +70,8 @@ pipeline {
 
         stage('Upload WAR to S3') {
             steps {
-                echo 'Uploading WAR artifact to S3...'
+                echo 'Uploading WAR artifact to AWS S3...'
+
                 sh '''
                     set -e
 
@@ -99,7 +103,7 @@ pipeline {
 
         stage('Verify Deployment') {
             steps {
-                echo 'Checking deployed application...'
+                echo 'Verifying deployed application...'
 
                 sh '''
                     curl -f \
@@ -118,7 +122,8 @@ pipeline {
                 artifacts: 'target/*.war',
                 fingerprint: true
             )
-            echo 'SUCCESS: CI/CD pipeline completed!'
+
+            echo 'SUCCESS: CI/CD Pipeline completed!'
         }
 
         failure {
