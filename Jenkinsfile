@@ -68,6 +68,92 @@ pipeline {
             }
         }
 
+        stage('SonarQube Quality Gate') {
+            steps {
+                echo 'Checking SonarQube Cloud Quality Gate...'
+
+                withCredentials([
+                    string(
+                        credentialsId: 'sonarcloud-token',
+                        variable: 'SONAR_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        set +x
+
+                        REPORT_FILE=".scannerwork/report-task.txt"
+
+                        if [ ! -f "$REPORT_FILE" ]; then
+                            echo "ERROR: SonarQube analysis report not found."
+                            exit 1
+                        fi
+
+                        TASK_URL=$(grep '^ceTaskUrl=' "$REPORT_FILE" | cut -d'=' -f2-)
+
+                        if [ -z "$TASK_URL" ]; then
+                            echo "ERROR: SonarQube task URL not found."
+                            exit 1
+                        fi
+
+                        CURL_CONFIG=$(mktemp)
+                        chmod 600 "$CURL_CONFIG"
+                        trap 'rm -f "$CURL_CONFIG"' EXIT
+
+                        printf 'user = "%s:"\\n' "$SONAR_TOKEN" > "$CURL_CONFIG"
+
+                        echo "Waiting for SonarQube analysis processing..."
+
+                        ANALYSIS_ID=""
+
+                        for i in $(seq 1 30); do
+
+                            RESPONSE=$(curl -fsS --config "$CURL_CONFIG" "$TASK_URL")
+
+                            TASK_STATUS=$(echo "$RESPONSE" | python3 -c \
+                                'import sys,json; print(json.load(sys.stdin)["task"]["status"])')
+
+                            if [ "$TASK_STATUS" = "SUCCESS" ]; then
+                                ANALYSIS_ID=$(echo "$RESPONSE" | python3 -c \
+                                    'import sys,json; print(json.load(sys.stdin)["task"].get("analysisId", ""))')
+                                break
+                            fi
+
+                            if [ "$TASK_STATUS" = "FAILED" ] || [ "$TASK_STATUS" = "CANCELED" ]; then
+                                echo "ERROR: SonarQube analysis processing failed."
+                                exit 1
+                            fi
+
+                            echo "Analysis still processing... attempt $i/30"
+                            sleep 5
+                        done
+
+                        if [ -z "$ANALYSIS_ID" ]; then
+                            echo "ERROR: SonarQube analysis timed out."
+                            exit 1
+                        fi
+
+                        echo "Checking Quality Gate result..."
+
+                        GATE_RESPONSE=$(curl -fsS --config "$CURL_CONFIG" \
+                            "https://sonarcloud.io/api/qualitygates/project_status?analysisId=$ANALYSIS_ID")
+
+                        GATE_STATUS=$(echo "$GATE_RESPONSE" | python3 -c \
+                            'import sys,json; print(json.load(sys.stdin)["projectStatus"]["status"])')
+
+                        echo "SonarQube Quality Gate: $GATE_STATUS"
+
+                        if [ "$GATE_STATUS" != "OK" ]; then
+                            echo "QUALITY GATE FAILED. Deployment stopped."
+                            exit 1
+                        fi
+
+                        echo "QUALITY GATE PASSED. Continuing pipeline."
+                    '''
+                }
+            }
+        }
+
         stage('Upload WAR to S3') {
             steps {
                 echo 'Uploading WAR artifact to AWS S3...'
